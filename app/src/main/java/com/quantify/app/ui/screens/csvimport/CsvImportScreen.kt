@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -458,7 +459,7 @@ fun CsvClassifyScreen(
 
                     // Label field with clear button — keyed by row index so state resets when navigating
                     Spacer(modifier = Modifier.height(16.dp))
-                    key(state.currentRow) {
+                    key(row.index) {
                         var labelText by remember { mutableStateOf(classification.label.ifBlank { row.vendor }) }
                         OutlinedTextField(
                             value = labelText,
@@ -518,9 +519,9 @@ fun CsvClassifyScreen(
                         it.parentId == selectedParentById && it.type == typeFilter
                     }.sortedBy { it.name.lowercase() }
 
-                    LazyRow(modifier = Modifier.padding(start = 0.dp)) {
-                        item {
-                            FilterChip(
+                    Column {
+                        wrapImportChipsIntoRows(parentCats.size + 1) { index ->
+                            if (index == 0) FilterChip(
                                 selected = false,
                                 onClick = { showAddCategoryDialog = true },
                                 label = {
@@ -529,16 +530,14 @@ fun CsvClassifyScreen(
                                         Text("Add New")
                                     }
                                 },
-                                modifier = Modifier.padding(end = 8.dp)
-                            )
-                        }
-                        items(parentCats) { parent ->
-                            FilterChip(
+                            ) else {
+                                val parent = parentCats[index - 1]
+                                FilterChip(
                                 selected = parent.id == selectedParentById,
                                 onClick = { onSetCategory(parent.id) },
                                 label = { Text(parent.name) },
-                                modifier = Modifier.padding(end = 8.dp)
-                            )
+                                )
+                            }
                         }
                     }
 
@@ -546,13 +545,13 @@ fun CsvClassifyScreen(
                     if (subsForSelectedParent.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("Sub-category (optional)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                        LazyRow(modifier = Modifier.padding(start = 0.dp)) {
-                            items(subsForSelectedParent) { sub ->
+                        Column {
+                            wrapImportChipsIntoRows(subsForSelectedParent.size) { index ->
+                                val sub = subsForSelectedParent[index]
                                 FilterChip(
                                     selected = sub.id == classification.categoryId,
                                     onClick = { onSetCategory(sub.id) },
                                     label = { Text(sub.name) },
-                                    modifier = Modifier.padding(end = 8.dp)
                                 )
                             }
                         }
@@ -785,6 +784,18 @@ fun CsvClassifyScreen(
                 TextButton(onClick = { showAddCategoryDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun wrapImportChipsIntoRows(count: Int, content: @Composable (Int) -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+        (0 until count).forEach { index -> content(index) }
     }
 }
 

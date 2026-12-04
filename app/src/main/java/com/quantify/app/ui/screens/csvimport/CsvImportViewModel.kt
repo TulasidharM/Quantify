@@ -106,7 +106,6 @@ class CsvImportViewModel @Inject constructor(
                         isBankStatement = session.isBankStatement
                     )
                 }
-                clearSession()
             } catch (e: Exception) {
                 Log.e("CsvImport", "Failed to restore session", e)
                 clearSession()
@@ -126,9 +125,8 @@ class CsvImportViewModel @Inject constructor(
 
     fun checkPendingSession() {
         viewModelScope.launch {
-            dataStore.data.collect { prefs ->
-                _hasPendingSession.value = prefs[KEY_HAS_PENDING] ?: false
-            }
+            val prefs = dataStore.data.first()
+            _hasPendingSession.value = prefs[KEY_HAS_PENDING] ?: false
         }
     }
 

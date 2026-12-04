@@ -18,6 +18,8 @@ import com.quantify.app.data.local.entity.*
 import com.quantify.app.data.repository.*
 import com.quantify.app.ui.screens.csvimport.CsvImportPreferences
 import com.quantify.app.ui.theme.localeForCurrencyCode
+import com.quantify.app.ui.theme.findTheme
+import androidx.compose.ui.graphics.toArgb
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -198,18 +200,20 @@ class BackupViewModel @Inject constructor(
             val CONTENT_WIDTH = PAGE_WIDTH - (MARGIN * 2)
 
             // Palette
-            val NAVY = android.graphics.Color.rgb(20, 31, 52)
-            val NAVY_LIGHT = android.graphics.Color.rgb(35, 49, 73)
-            val BACKGROUND = android.graphics.Color.rgb(247, 249, 252)
+            val selectedThemeKey = dataStore.data.first()[stringPreferencesKey("theme")] ?: "forest"
+            val theme = findTheme(selectedThemeKey)
+            val NAVY = theme.light.primary.toArgb()
+            val NAVY_LIGHT = theme.light.secondary.toArgb()
+            val BACKGROUND = theme.light.surface.toArgb()
             val WHITE = android.graphics.Color.WHITE
-            val TEXT_PRIMARY = android.graphics.Color.rgb(35, 45, 62)
-            val TEXT_SECONDARY = android.graphics.Color.rgb(115, 125, 140)
-            val BORDER = android.graphics.Color.rgb(225, 230, 237)
-            val GREEN = android.graphics.Color.rgb(25, 155, 105)
-            val RED = android.graphics.Color.rgb(220, 75, 85)
-            val LIGHT_GREEN = android.graphics.Color.rgb(232, 247, 240)
-            val LIGHT_RED = android.graphics.Color.rgb(253, 237, 238)
-            val ROW_ALT = android.graphics.Color.rgb(246, 248, 251)
+            val TEXT_PRIMARY = theme.light.onSurface.toArgb()
+            val TEXT_SECONDARY = theme.light.onSurfaceVariant.toArgb()
+            val BORDER = theme.light.outlineVariant.toArgb()
+            val GREEN = theme.light.primary.toArgb()
+            val RED = theme.light.error.toArgb()
+            val LIGHT_GREEN = theme.light.primaryContainer.toArgb()
+            val LIGHT_RED = theme.light.errorContainer.toArgb()
+            val ROW_ALT = theme.light.surfaceContainer.toArgb()
 
             val locale = localeForCurrencyCode(currency)
             val currencyFormat = java.text.NumberFormat.getCurrencyInstance(locale).apply {
@@ -221,6 +225,7 @@ class BackupViewModel @Inject constructor(
             val monthName = java.time.Month.of(month)
                 .getDisplayName(java.time.format.TextStyle.FULL, locale)
             val reportPeriod = "$monthName $year"
+            val periodRange = "${java.time.LocalDate.of(year, month, 1).format(java.time.format.DateTimeFormatter.ofPattern("MMMM d", locale))} – ${java.time.YearMonth.of(year, month).atEndOfMonth().format(java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy", locale))}"
 
             // StateFlow can still hold its initial empty value when sharing is tapped
             // before the month query has emitted. Read the selected month directly so
@@ -393,7 +398,8 @@ class BackupViewModel @Inject constructor(
             val availableTableHeight = footerLimit - tableTop - tableHeaderHeight
             val actualRowsPerPage = (availableTableHeight / rowHeight).toInt().coerceAtLeast(1)
             val transactionsPerPage = sortedTransactions.chunked(actualRowsPerPage)
-            val totalPages = 2 + transactionsPerPage.size
+            val categoryPages = categoryTotals.chunked(14)
+            val totalPages = 2 + categoryPages.size + transactionsPerPage.size
 
             fun drawCoverPage(canvas: Canvas) {
                 canvas.drawColor(BACKGROUND)
@@ -409,7 +415,8 @@ class BackupViewModel @Inject constructor(
                 drawTextOnCanvas(canvas, "Monthly Financial", MARGIN, 105f, paint(WHITE, 29f, true))
                 drawTextOnCanvas(canvas, "Report", MARGIN, 143f, paint(WHITE, 29f, true))
                 drawTextOnCanvas(canvas, reportPeriod, MARGIN, 194f, paint(android.graphics.Color.rgb(190, 202, 222), 15f))
-                drawTextOnCanvas(canvas, "$transactionCount transactions recorded", MARGIN, 225f, paint(android.graphics.Color.rgb(165, 180, 205), 10f))
+                drawTextOnCanvas(canvas, periodRange, MARGIN, 216f, paint(android.graphics.Color.rgb(190, 202, 222), 10f))
+                drawTextOnCanvas(canvas, "$transactionCount transactions recorded", MARGIN, 240f, paint(android.graphics.Color.rgb(165, 180, 205), 10f))
 
                 // Net balance card
                 val cardTop = 255f
@@ -446,46 +453,6 @@ class BackupViewModel @Inject constructor(
                 drawTextOnCanvas(canvas, "INVESTMENT", investmentLeft + 15f, summaryTop + 17f, paint(GREEN, 9f, true))
                 drawTextOnCanvas(canvas, formatAmount(investmentSpending), investmentLeft + 15f, summaryTop + 44f, paint(GREEN, 13f, true))
 
-                // Category Breakdown
-                val sectionTop = 515f
-                drawTextOnCanvas(canvas, "Expense Breakdown", MARGIN, sectionTop, paint(TEXT_PRIMARY, 17f, true))
-                drawTextOnCanvas(canvas, "Spending by category", MARGIN, sectionTop + 26f, paint(TEXT_SECONDARY, 9f))
-
-                if (categoryTotals.isEmpty()) {
-                    drawTextOnCanvas(canvas, "No expense data available for this period.", MARGIN, sectionTop + 65f, paint(TEXT_SECONDARY, 10f))
-                } else {
-                    val maxCategories = 5
-                    val displayedCategories = categoryTotals.take(maxCategories)
-                    val barStartX = MARGIN
-                    val barWidth = CONTENT_WIDTH
-                    val barHeight = 7f
-                    var currentY = sectionTop + 65f
-
-                    for (entry in displayedCategories) {
-                        val name = categoryName(entry.key)
-                        val amount = entry.value
-                        val percentage = if (expensesExcludingInvestment > 0) (amount / expensesExcludingInvestment) * 100.0 else 0.0
-
-                        drawTextOnCanvas(canvas, name, barStartX, currentY, paint(TEXT_PRIMARY, 10f, true))
-                        drawRightText(canvas, String.format(locale, "%.1f", percentage) + "%", barStartX + barWidth, currentY, paint(TEXT_SECONDARY, 9f, true))
-                        currentY += 19f
-
-                        // Bar background
-                        drawRoundedRect(canvas, barStartX, currentY, barStartX + barWidth, currentY + barHeight, 4f, BORDER)
-
-                        // Bar fill
-                        val filledWidth = (barWidth * percentage / 100.0).toFloat().coerceIn(0f, barWidth)
-                        if (filledWidth > 0f) {
-                            drawRoundedRect(canvas, barStartX, currentY, barStartX + filledWidth, currentY + barHeight, 4f, categoryColor(entry.key))
-                        }
-                        currentY += 24f
-                    }
-
-                    if (categoryTotals.size > maxCategories) {
-                        drawTextOnCanvas(canvas, "+ ${categoryTotals.size - maxCategories} more categories", MARGIN, currentY + 2f, paint(TEXT_SECONDARY, 9f))
-                    }
-                }
-
                 drawFooter(canvas, 1, totalPages)
             }
 
@@ -514,7 +481,7 @@ class BackupViewModel @Inject constructor(
                     paint(TEXT_SECONDARY, 8f, true))
                 canvas.drawLine(MARGIN, 365f, PAGE_WIDTH.toFloat() - MARGIN, 365f, paint(BORDER, 1f))
 
-                val displayedBudgets = summaryBudgetRows.take(7)
+                val displayedBudgets = summaryBudgetRows.take(12)
                 if (displayedBudgets.isEmpty()) {
                     drawTextOnCanvas(canvas, "No budgets set for this month.", MARGIN, 382f,
                         paint(TEXT_SECONDARY, 9f))
@@ -532,9 +499,14 @@ class BackupViewModel @Inject constructor(
                         drawRightText(canvas,
                             "${formatAmount(row.spent)} / ${formatAmount(row.budget.amount)}",
                             PAGE_WIDTH.toFloat() - MARGIN, rowY, paint(TEXT_PRIMARY, 9f, true))
+                        val barTop = rowY + 16f
+                        val barWidth = CONTENT_WIDTH
+                        drawRoundedRect(canvas, MARGIN, barTop, MARGIN + barWidth, barTop + 4f, 2f, BORDER)
+                        val fraction = if (row.budget.amount > 0) (row.spent / row.budget.amount).toFloat().coerceIn(0f, 1f) else 0f
+                        if (fraction > 0f) drawRoundedRect(canvas, MARGIN, barTop, MARGIN + barWidth * fraction, barTop + 4f, 2f, if (row.spent > row.budget.amount) RED else GREEN)
                         canvas.drawLine(MARGIN, rowY + 15f, PAGE_WIDTH.toFloat() - MARGIN,
                             rowY + 15f, paint(BORDER, 0.6f))
-                        rowY += 27f
+                        rowY += 32f
                     }
                     if (summaryBudgetRows.size > displayedBudgets.size) {
                         drawTextOnCanvas(canvas,
@@ -544,6 +516,28 @@ class BackupViewModel @Inject constructor(
                 }
 
                 drawFooter(canvas, 2, totalPages)
+            }
+
+            fun drawCategoryPage(canvas: Canvas, pageNumber: Int, rows: List<Map.Entry<String, Double>>) {
+                canvas.drawColor(BACKGROUND)
+                canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 130f, paint(NAVY))
+                drawTextOnCanvas(canvas, "QUANTIFY", MARGIN, 38f, paint(WHITE, 11f, true))
+                drawTextOnCanvas(canvas, "Expense categories", MARGIN, 70f, paint(WHITE, 22f, true))
+                drawTextOnCanvas(canvas, "$reportPeriod · Amount and share of expenses", MARGIN, 101f, paint(WHITE, 10f))
+                drawTextOnCanvas(canvas, "CATEGORY", MARGIN, 157f, paint(TEXT_SECONDARY, 8f, true))
+                drawRightText(canvas, "AMOUNT", PAGE_WIDTH.toFloat() - MARGIN - 80f, 157f, paint(TEXT_SECONDARY, 8f, true))
+                drawRightText(canvas, "SHARE", PAGE_WIDTH.toFloat() - MARGIN, 157f, paint(TEXT_SECONDARY, 8f, true))
+                var y = 180f
+                rows.forEach { entry ->
+                    val name = categoryName(entry.key)
+                    val share = if (expensesExcludingInvestment > 0) entry.value / expensesExcludingInvestment * 100 else 0.0
+                    drawTextOnCanvas(canvas, name, MARGIN, y, paint(TEXT_PRIMARY, 10f, true))
+                    drawRightText(canvas, formatAmount(entry.value), PAGE_WIDTH.toFloat() - MARGIN - 80f, y, paint(TEXT_PRIMARY, 9f, true))
+                    drawRightText(canvas, String.format(locale, "%.1f%%", share), PAGE_WIDTH.toFloat() - MARGIN, y, paint(TEXT_SECONDARY, 9f))
+                    canvas.drawLine(MARGIN, y + 18f, PAGE_WIDTH.toFloat() - MARGIN, y + 18f, paint(BORDER, 0.6f))
+                    y += 38f
+                }
+                drawFooter(canvas, pageNumber, totalPages)
             }
 
             // ---------------------------------------------------------
@@ -565,7 +559,9 @@ class BackupViewModel @Inject constructor(
                 drawRightText(canvas, reportPeriod.uppercase(locale), PAGE_WIDTH.toFloat() - MARGIN, 43f, paint(TEXT_SECONDARY, 9f, true))
                 canvas.drawLine(MARGIN, 66f, PAGE_WIDTH.toFloat() - MARGIN, 66f, paint(BORDER, 1f))
                 drawTextOnCanvas(canvas, "Transaction History", MARGIN, 89f, paint(TEXT_PRIMARY, 19f, true))
-                drawTextOnCanvas(canvas, "${pageTransactions.size} transactions", MARGIN, 117f, paint(TEXT_SECONDARY, 9f))
+                val incomeSources = transactions.filter { it.type == "INCOME" }.map { it.categoryId }.distinct().size
+                val expenseCategories = transactions.filter { it.type == "EXPENSE" }.map { it.categoryId }.distinct().size
+                drawTextOnCanvas(canvas, "$transactionCount transactions  ·  $incomeSources income sources  ·  $expenseCategories expense categories", MARGIN, 117f, paint(TEXT_SECONDARY, 8f))
 
                 // Header background
                 drawRoundedRect(canvas, MARGIN, tableTop.toFloat(), PAGE_WIDTH.toFloat() - MARGIN, tableTop + tableHeaderHeight, 5f, NAVY)
@@ -651,9 +647,16 @@ class BackupViewModel @Inject constructor(
                 drawBudgetSummaryPage(planPage.canvas)
                 document.finishPage(planPage)
 
+                categoryPages.forEachIndexed { index, rows ->
+                    val pageNumber = index + 3
+                    val page = document.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+                    drawCategoryPage(page.canvas, pageNumber, rows)
+                    document.finishPage(page)
+                }
+
                 // Transaction pages
                 transactionsPerPage.forEachIndexed { index, pageTransactions ->
-                    val pageNumber = index + 3
+                    val pageNumber = index + 3 + categoryPages.size
                     val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
                     val page = document.startPage(pageInfo)
                     drawTransactionPage(page.canvas, pageNumber, pageTransactions)

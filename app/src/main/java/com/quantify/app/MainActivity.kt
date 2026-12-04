@@ -359,6 +359,7 @@ private fun AppContentInner(backupViewModel: BackupViewModel, currentTheme: Stri
                             showAddTransaction = false
                             editTransactionId = null
                             showCsvImport = false
+                            showBankImport = false
                             showCategories = false
                             showBudget = false
                             showAddBudget = false

@@ -100,9 +100,10 @@ private fun splitCsvLine(line: String): List<String> {
 }
 
 private val MONTHS = mapOf(
-    "Jan" to 1, "Feb" to 2, "Mar" to 3, "Apr" to 4,
-    "May" to 5, "Jun" to 6, "Jul" to 7, "Aug" to 8,
-    "Sep" to 9, "Sept" to 9, "Oct" to 10, "Nov" to 11, "Dec" to 12
+    "jan" to 1, "january" to 1, "feb" to 2, "february" to 2, "mar" to 3, "march" to 3,
+    "apr" to 4, "april" to 4, "may" to 5, "jun" to 6, "june" to 6, "jul" to 7, "july" to 7,
+    "aug" to 8, "august" to 8, "sep" to 9, "sept" to 9, "september" to 9,
+    "oct" to 10, "october" to 10, "nov" to 11, "november" to 11, "dec" to 12, "december" to 12
 )
 
 private val DATE_PATTERN = Regex("""(\w+)\s+(\d{1,2}),?\s+(\d{4})""")
@@ -112,7 +113,7 @@ private val TIME_PATTERN = Regex("""(\d{1,2}):(\d{2})\s*(am|pm)""", RegexOption.
 private fun parseDate(s: String): LocalDate? {
     val m = DATE_PATTERN.find(s) ?: return null
     val groups = m.groupValues
-    val month = MONTHS[groups[1]] ?: return null
+    val month = MONTHS[groups[1].lowercase()] ?: return null
     val day = groups[2].toInt()
     val year = groups[3].toInt()
     return LocalDate(year, month, day)

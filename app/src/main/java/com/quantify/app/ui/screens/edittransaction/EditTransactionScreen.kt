@@ -110,13 +110,14 @@ fun EditTransactionScreen(
             )
         },
         floatingActionButton = {
-            val enabled = amount.isNotBlank() && selectedCategoryId.isNotBlank()
+            val parsedAmount = amount.replace(",", "").toDoubleOrNull()
+            val enabled = (parsedAmount ?: 0.0) > 0.0 && selectedCategoryId.isNotBlank()
             ExtendedFloatingActionButton(
                 onClick = {
                     if (!enabled) return@ExtendedFloatingActionButton
                     val txn = TransactionEntity(
                         id = transactionId ?: UUID.randomUUID().toString(),
-                        amount = amount.toDoubleOrNull() ?: 0.0,
+                        amount = parsedAmount ?: return@ExtendedFloatingActionButton,
                         type = type,
                         categoryId = selectedCategoryId,
                         paymentMethodId = selectedPaymentMethod,
@@ -191,7 +192,14 @@ fun EditTransactionScreen(
             // Amount
             OutlinedTextField(
                 value = amount,
-                onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                onValueChange = { input ->
+                    val raw = input.replace(",", "").filter { it.isDigit() || it == '.' }
+                    if (raw.count { it == '.' } <= 1) {
+                        val parts = raw.split('.', limit = 2)
+                        amount = parts[0].reversed().chunked(3).joinToString(",").reversed() +
+                            if (parts.size == 2) ".${parts[1].take(2)}" else ""
+                    }
+                },
                 label = { Text("Amount") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),

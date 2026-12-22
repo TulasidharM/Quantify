@@ -123,8 +123,10 @@ private val monthNames = mapOf(
 
 /**
  * Bank statements differ by bank and statement version. When available, column positions
- * are matched against the statement's debit, credit/deposit, and balance headings. Rows
- * without a usable column layout fall back to DR/CR markers and transaction wording.
+ * are matched against the statement's debit, credit/deposit, and balance headings. We use
+ * text positions when PDF/OCR coordinates are available and character positions otherwise,
+ * which matters when one of the debit/credit cells is intentionally blank. Rows without a
+ * usable column layout fall back to DR/CR markers and transaction wording.
  * Every result is shown for review before it can be saved.
  */
 fun parseBankStatementText(text: String): List<ParsedCsvRow> {
@@ -169,6 +171,8 @@ private fun parseBankStatementPages(pages: List<List<StatementLine>>): List<Pars
                 ?.subList(match.range.first, (match.range.last + 1).coerceAtMost(positionsAfterDate.size))
                 ?.takeIf { it.isNotEmpty() }
                 ?.average()?.toFloat()
+                ?: ((match.range.first + match.range.last + 1) / 2f) +
+                    if (lineIndex == 0) dateMatch.range.last + 1 else 0
             if (amount == 0.0) null else MoneyToken(match.range.first, match.range.last + 1, amount, marker, centerX, amountText)
             }
         }
@@ -207,11 +211,11 @@ private fun findStatementColumns(lines: List<StatementLine>): StatementColumns? 
         if (!Regex("(?i)\\b(?:DATE|PARTICULARS?|NARRATION|DESCRIPTION|TRANSACTION)\\b").containsMatchIn(line.text)) continue
         val debit = debitHeaderRegex.find(line.text) ?: continue
         val credit = creditHeaderRegex.find(line.text) ?: continue
-        val debitX = line.xAt(debit.range) ?: debit.range.first.toFloat()
-        val creditX = line.xAt(credit.range) ?: credit.range.first.toFloat()
+        val debitX = line.xAt(debit.range) ?: debit.range.average().toFloat()
+        val creditX = line.xAt(credit.range) ?: credit.range.average().toFloat()
         if (kotlin.math.abs(debitX - creditX) < 1f) continue
         val balance = balanceHeaderRegex.find(line.text)
-        val balanceX = balance?.let { line.xAt(it.range) ?: it.range.first.toFloat() }
+        val balanceX = balance?.let { line.xAt(it.range) ?: it.range.average().toFloat() }
         return StatementColumns(debitX, creditX, balanceX)
     }
     return null
@@ -225,13 +229,12 @@ private fun StatementLine.xAt(range: IntRange): Float? =
 
 private fun chooseTransactionAmount(tokens: List<MoneyToken>, columns: StatementColumns?): MoneyToken {
     if (columns == null) return tokens.first()
-    val positioned = tokens.filter { it.centerX != null }
-    if (positioned.isEmpty()) return tokens.first()
-    return positioned.minByOrNull { token ->
-        val debitDistance = kotlin.math.abs(token.centerX!! - columns.debitX)
-        val creditDistance = kotlin.math.abs(token.centerX - columns.creditX)
+    return tokens.minByOrNull { token ->
+        val x = token.centerX ?: return@minByOrNull Float.MAX_VALUE
+        val debitDistance = kotlin.math.abs(x - columns.debitX)
+        val creditDistance = kotlin.math.abs(x - columns.creditX)
         val transactionColumnDistance = minOf(debitDistance, creditDistance)
-        val balanceDistance = columns.balanceX?.let { kotlin.math.abs(token.centerX - it) } ?: Float.MAX_VALUE
+        val balanceDistance = columns.balanceX?.let { kotlin.math.abs(x - it) } ?: Float.MAX_VALUE
         if (balanceDistance < transactionColumnDistance) 10_000f + balanceDistance else transactionColumnDistance
     } ?: tokens.first()
 }

@@ -101,6 +101,7 @@ fun EditTransactionScreen(
 
     // Add new category dialog
     var showNewCategoryDialog by remember { mutableStateOf(false) }
+    var showNewSubcategoryDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -299,16 +300,30 @@ fun EditTransactionScreen(
             }
 
             // Sub-category (optional, shown only when parent has subcategories)
-            if (subCategories.isNotEmpty()) {
+            if (selectedParentId.isNotBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text("Sub-category (optional)", modifier = Modifier.padding(start = 16.dp), style = MaterialTheme.typography.labelLarge)
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    wrapChipsIntoRows(subCategories) { sub ->
-                        FilterChip(
-                            selected = sub.id == selectedCategoryId,
-                            onClick = { selectedCategoryId = sub.id },
-                            label = { Text(sub.name) }
-                        )
+                    wrapChipsIntoRows(subCategories + ("+ ADD NEW")) { item ->
+                        if (item == "+ ADD NEW") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { showNewSubcategoryDialog = true },
+                                label = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text("Add Sub")
+                                    }
+                                }
+                            )
+                        } else {
+                            val sub = item as CategoryEntity
+                            FilterChip(
+                                selected = sub.id == selectedCategoryId,
+                                onClick = { selectedCategoryId = sub.id },
+                                label = { Text(sub.name) }
+                            )
+                        }
                     }
                 }
             }
@@ -372,6 +387,48 @@ fun EditTransactionScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showNewCategoryDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showNewSubcategoryDialog) {
+        var newName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showNewSubcategoryDialog = false },
+            title = { Text("New Subcategory") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = newName.trim()
+                        if (name.isNotEmpty() && selectedParentId.isNotBlank()) {
+                            val newId = UUID.randomUUID().toString()
+                            vm.addCategory(CategoryEntity(
+                                id = newId,
+                                name = name,
+                                type = type,
+                                color = 0xFF4C662BL,
+                                icon = "",
+                                isDefault = false,
+                                parentId = selectedParentId
+                            ))
+                            selectedCategoryId = newId
+                            showNewSubcategoryDialog = false
+                        }
+                    },
+                    enabled = newName.isNotBlank() && selectedParentId.isNotBlank()
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewSubcategoryDialog = false }) { Text("Cancel") }
             }
         )
     }

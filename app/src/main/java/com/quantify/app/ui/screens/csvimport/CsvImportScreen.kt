@@ -99,7 +99,7 @@ fun CsvImportScreen(
                 onStartOver = {
                     viewModel.reset()
                 },
-                onAddCategory = { newId, name, type ->
+                onAddCategory = { newId, name, type, parentId ->
                     viewModel.addCategory(CategoryEntity(
                         id = newId,
                         name = name,
@@ -107,7 +107,7 @@ fun CsvImportScreen(
                         color = 0xFF4C662BL,
                         icon = "",
                         isDefault = false,
-                        parentId = null
+                        parentId = parentId
                     ))
                 }
             )
@@ -232,7 +232,7 @@ fun CsvClassifyScreen(
     onSplitRow: (Double) -> Unit,
     onSaveAll: () -> Unit,
     onStartOver: () -> Unit,
-    onAddCategory: (String, String, String) -> Unit = { _, _, _ -> }
+    onAddCategory: (String, String, String, String?) -> Unit = { _, _, _, _ -> }
 ) {
     val row = state.parsedRows.getOrNull(state.currentRow) ?: return
     val classification = state.classifications.getOrNull(state.currentRow) ?: RowClassification()
@@ -243,12 +243,16 @@ fun CsvClassifyScreen(
     var showIgnoreAllDuplicates by remember { mutableStateOf(false) }
     var showImportMenu by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
+    var showAddSubcategoryDialog by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
     val transactionType = classification.transactionType ?: if (row.direction == Direction.PAID) "EXPENSE" else "INCOME"
     val direction = if (transactionType == "EXPENSE") Direction.PAID else Direction.RECEIVED
     val displayedAmount = classification.amountOverride?.toDoubleOrNull() ?: row.amount
     val suggestedTypeLabel = if (direction == Direction.PAID) "Expense" else "Income"
+    val selectedParentById = classification.categoryId?.let { categoryId ->
+        state.categories.find { it.id == categoryId }?.parentId ?: categoryId
+    } ?: ""
 
     Scaffold(
         topBar = {
@@ -511,17 +515,13 @@ fun CsvClassifyScreen(
                     val parentCats = state.categories.filter { it.parentId == null && it.type == typeFilter }.sortedBy { it.name.lowercase() }
 
                     // Derive selected parent directly from classification state (reactive, no local mutableStateOf)
-                    val selectedParentById = classification.categoryId?.let { cid ->
-                        state.categories.find { it.id == cid }?.parentId ?: cid
-                    } ?: ""
-
                     val subsForSelectedParent = state.categories.filter {
                         it.parentId == selectedParentById && it.type == typeFilter
                     }.sortedBy { it.name.lowercase() }
 
                     Column {
                         wrapImportChipsIntoRows(parentCats.size + 1) { index ->
-                            if (index == 0) FilterChip(
+                            if (index == parentCats.size) FilterChip(
                                 selected = false,
                                 onClick = { showAddCategoryDialog = true },
                                 label = {
@@ -531,7 +531,7 @@ fun CsvClassifyScreen(
                                     }
                                 },
                             ) else {
-                                val parent = parentCats[index - 1]
+                                val parent = parentCats[index]
                                 FilterChip(
                                 selected = parent.id == selectedParentById,
                                 onClick = { onSetCategory(parent.id) },
@@ -542,17 +542,30 @@ fun CsvClassifyScreen(
                     }
 
                     // Sub-category chips
-                    if (subsForSelectedParent.isNotEmpty()) {
+                    if (selectedParentById.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("Sub-category (optional)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                         Column {
-                            wrapImportChipsIntoRows(subsForSelectedParent.size) { index ->
-                                val sub = subsForSelectedParent[index]
-                                FilterChip(
-                                    selected = sub.id == classification.categoryId,
-                                    onClick = { onSetCategory(sub.id) },
-                                    label = { Text(sub.name) },
-                                )
+                            wrapImportChipsIntoRows(subsForSelectedParent.size + 1) { index ->
+                                if (index == subsForSelectedParent.size) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { showAddSubcategoryDialog = true },
+                                        label = {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Text("Add Sub")
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    val sub = subsForSelectedParent[index]
+                                    FilterChip(
+                                        selected = sub.id == classification.categoryId,
+                                        onClick = { onSetCategory(sub.id) },
+                                        label = { Text(sub.name) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -754,7 +767,7 @@ fun CsvClassifyScreen(
     // Add new category dialog
     if (showAddCategoryDialog) {
         var newCatName by remember { mutableStateOf("") }
-        val typeFilter = if (row.direction == Direction.PAID) "EXPENSE" else "INCOME"
+        val typeFilter = transactionType
         AlertDialog(
             onDismissRequest = { showAddCategoryDialog = false },
             title = { Text("New Category") },
@@ -772,7 +785,7 @@ fun CsvClassifyScreen(
                     onClick = {
                         if (newCatName.isNotBlank()) {
                             val newId = java.util.UUID.randomUUID().toString()
-                            onAddCategory(newId, newCatName, typeFilter)
+                            onAddCategory(newId, newCatName.trim(), typeFilter, null)
                             onSetCategory(newId)
                             showAddCategoryDialog = false
                         }
@@ -782,6 +795,44 @@ fun CsvClassifyScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddCategoryDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showAddSubcategoryDialog) {
+        var newSubcategoryName by remember { mutableStateOf("") }
+        val selectedParent = state.categories.find { it.id == selectedParentById }
+        AlertDialog(
+            onDismissRequest = { showAddSubcategoryDialog = false },
+            title = { Text("New Subcategory") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Under ${selectedParent?.name ?: "selected category"}")
+                    OutlinedTextField(
+                        value = newSubcategoryName,
+                        onValueChange = { newSubcategoryName = it },
+                        label = { Text("Name") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = newSubcategoryName.trim()
+                        if (name.isNotEmpty() && selectedParentById.isNotBlank()) {
+                            val newId = java.util.UUID.randomUUID().toString()
+                            onAddCategory(newId, name, transactionType, selectedParentById)
+                            onSetCategory(newId)
+                            showAddSubcategoryDialog = false
+                        }
+                    },
+                    enabled = newSubcategoryName.isNotBlank() && selectedParentById.isNotBlank()
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddSubcategoryDialog = false }) { Text("Cancel") }
             }
         )
     }
